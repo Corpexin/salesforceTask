@@ -1,0 +1,135 @@
+<apex:page controller="ExchangeRatesController" showHeader="true" sidebar="true" title="CNB Exchange Rates">
+    <apex:sectionHeader title="Czech National Bank Exchange Rates" subtitle="Daily Exchange Rates from CNB"/>
+    
+    <apex:form>
+        <apex:pageBlock title="Exchange Rate Information" mode="edit">
+            <apex:pageBlockSection title="Filter Options" columns="2">
+                <apex:pageBlockSectionItem>
+                    <apex:outputLabel value="Date:" for="selectedDate"/>
+                    <apex:inputField value="{!selectedDate}" id="selectedDate"/>
+                </apex:pageBlockSectionItem>
+                <apex:pageBlockSectionItem>
+                    <apex:outputLabel value="Currency Filter:" for="currencyFilter"/>
+                    <apex:inputText value="{!currencyFilter}" id="currencyFilter" placeholder="Enter currency code (e.g., USD, EUR)"/>
+                </apex:pageBlockSectionItem>
+            </apex:pageBlockSection>
+            
+            <apex:pageBlockButtons>
+                <apex:commandButton value="Refresh" action="{!refreshRates}" rerender="ratesTable,statusPanel"/>
+                <apex:commandButton value="Update from CNB" action="{!updateFromCNB}" rerender="ratesTable,statusPanel" onclick="return confirm('This will fetch the latest rates from CNB. Continue?');"/>
+                <apex:commandButton value="Reset Filters" action="{!resetFilters}" rerender="ratesTable,statusPanel"/>
+            </apex:pageBlockButtons>
+        </apex:pageBlock>
+        
+        <apex:pageBlock title="Exchange Rates" id="ratesTable">
+            <apex:pageBlockSection title="Status Information" columns="1">
+                <apex:outputPanel id="statusPanel">
+                    <apex:outputText value="{!statusMessage}" rendered="{!!isLoading}"/>
+                    <apex:outputText value="Loading..." rendered="{!isLoading}" style="font-style: italic; color: #666;"/>
+                </apex:outputPanel>
+            </apex:pageBlockSection>
+            
+            <apex:pageBlockSection title="Exchange Rates Table" columns="1">
+                <apex:pageBlockTable value="{!exchangeRates}" var="rate" rendered="{!exchangeRates.size > 0}">
+                    <apex:column headerValue="Currency Code" value="{!rate.Currency_Code__c}" width="100"/>
+                    <apex:column headerValue="Currency Name" value="{!rate.Currency__r.Currency_Name__c}" width="200"/>
+                    <apex:column headerValue="Country" value="{!rate.Currency__r.Country__c}" width="150"/>
+                    <apex:column headerValue="Amount" value="{!rate.Amount__c}" width="80">
+                        <apex:outputText value="{!rate.Amount__c}"/>
+                    </apex:column>
+                    <apex:column headerValue="Exchange Rate (CZK)" value="{!rate.Exchange_Rate__c}" width="120">
+                        <apex:outputText value="{!rate.Exchange_Rate__c}" style="font-weight: bold; color: #0066cc;"/>
+                    </apex:column>
+                    <apex:column headerValue="Rate Date" value="{!rate.Rate_Date__c}" width="100"/>
+                    <apex:column headerValue="Last Updated" value="{!rate.Last_Updated__c}" width="120">
+                        <apex:outputText value="{!rate.Last_Updated__c}" rendered="{!rate.Last_Updated__c != null}"/>
+                        <apex:outputText value="N/A" rendered="{!rate.Last_Updated__c == null}"/>
+                    </apex:column>
+                </apex:pageBlockTable>
+                
+                <apex:outputText value="No exchange rates found for the selected criteria." 
+                               rendered="{!exchangeRates.size == 0}" 
+                               style="font-style: italic; color: #666; text-align: center; display: block; margin: 20px;"/>
+            </apex:pageBlockSection>
+            
+            <apex:pageBlockSection title="Summary" columns="1" rendered="{!exchangeRates.size > 0}">
+                <apex:outputText value="Total Currencies: {!exchangeRates.size}" style="font-weight: bold;"/>
+                <apex:outputText value="Data Source: Czech National Bank (CNB)" style="font-size: 0.9em; color: #666;"/>
+                <apex:outputText value="Last Update: {!lastUpdateTime}" style="font-size: 0.9em; color: #666;"/>
+            </apex:pageBlockSection>
+        </apex:pageBlock>
+        
+        <apex:pageBlock title="Scheduled Jobs" rendered="{!showSchedulerInfo}">
+            <apex:pageBlockSection title="Active Scheduled Jobs" columns="1">
+                <apex:pageBlockTable value="{!scheduledJobs}" var="job" rendered="{!scheduledJobs.size > 0}">
+                    <apex:column headerValue="Job Name" value="{!job.jobName}" width="300"/>
+                    <apex:column headerValue="Next Run" value="{!job.nextFireTime}" width="150"/>
+                    <apex:column headerValue="Status" value="{!job.state}" width="100"/>
+                    <apex:column headerValue="Cron Expression" value="{!job.cronExpression}" width="200"/>
+                </apex:pageBlockTable>
+                
+                <apex:outputText value="No scheduled jobs found." 
+                               rendered="{!scheduledJobs.size == 0}" 
+                               style="font-style: italic; color: #666; text-align: center; display: block; margin: 20px;"/>
+            </apex:pageBlockSection>
+            
+            <apex:pageBlockButtons>
+                <apex:commandButton value="Schedule Daily Update" action="{!scheduleDailyUpdate}" rerender="ratesTable,statusPanel" onclick="return confirm('Schedule daily exchange rate updates?');"/>
+                <apex:commandButton value="Schedule Weekday Update" action="{!scheduleWeekdayUpdate}" rerender="ratesTable,statusPanel" onclick="return confirm('Schedule weekday exchange rate updates?');"/>
+            </apex:pageBlockButtons>
+        </apex:pageBlock>
+    </apex:form>
+    
+    <style>
+        .exchange-rates-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        .exchange-rates-table th,
+        .exchange-rates-table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        
+        .exchange-rates-table th {
+            background-color: #f2f2f2;
+            font-weight: bold;
+        }
+        
+        .exchange-rates-table tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        
+        .exchange-rates-table tr:hover {
+            background-color: #f5f5f5;
+        }
+        
+        .currency-code {
+            font-weight: bold;
+            color: #0066cc;
+        }
+        
+        .exchange-rate {
+            font-weight: bold;
+            color: #cc6600;
+            text-align: right;
+        }
+        
+        .status-success {
+            color: #006600;
+            font-weight: bold;
+        }
+        
+        .status-error {
+            color: #cc0000;
+            font-weight: bold;
+        }
+        
+        .status-warning {
+            color: #cc6600;
+            font-weight: bold;
+        }
+    </style>
+</apex:page>
